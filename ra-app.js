@@ -325,10 +325,31 @@ function prepararXR() {
     $("ra-ajustes").classList.toggle("activo", abrir);
     $("ra-aviso").classList.add("oculto");
   });
-  $("girar-izq").addEventListener("click", () => girar(15));
-  $("girar-der").addEventListener("click", () => girar(-15));
+  $("girar-izq15").addEventListener("click", () => girar(15));
+  $("girar-izq").addEventListener("click", () => girar(1));
+  $("girar-der").addEventListener("click", () => girar(-1));
+  $("girar-der15").addEventListener("click", () => girar(-15));
+  // Ajuste fino de posición, según hacia dónde mira el teléfono.
+  for (const b of document.querySelectorAll("[data-mover]")) b.addEventListener("click", () => moverFino(b.dataset.mover));
+  $("transparencia").addEventListener("input", () => transparencia(Number($("transparencia").value) / 100));
+  $("ra-fijar").addEventListener("beforexrselect", (e) => e.preventDefault());
+  $("ra-fijar").addEventListener("click", () => fijar(!(xr && xr.fijo)));
+  // Dos dedos: girar el modelo.
+  const ui = $("ra-ui");
+  const angulo = (t) => Math.atan2(t[1].clientY - t[0].clientY, t[1].clientX - t[0].clientX);
+  let giro2 = null;
+  ui.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 2 && xr && xr.colocado && !xr.fijo) { giro2 = { a: angulo(e.touches), g: xr.giro }; if (xr) xr.arrastre = null; }
+  }, { passive: true });
+  ui.addEventListener("touchmove", (e) => {
+    if (!giro2 || e.touches.length !== 2) return;
+    xr.giro = giro2.g - (angulo(e.touches) - giro2.a);
+    xr.anclaje.rotation.y = xr.yaw + xr.giro;
+  }, { passive: true });
+  ui.addEventListener("touchend", (e) => { if (e.touches.length < 2) giro2 = null; });
   $("recolocar").addEventListener("click", () => {
     if (!xr) return;
+    fijar(false, true);
     xr.colocado = false;
     $("ra-panel").hidden = true; $("ra-ajustes").classList.remove("activo");
     aviso("Apunta al piso y toca la pantalla para colocar el modelo.");
@@ -365,7 +386,54 @@ function prepararModelo() {
   xr.modelo = centrado;
   pintarAjustes();
 }
-function girar(g) { if (xr && xr.anclaje) { xr.giro += T.MathUtils.degToRad(g); xr.anclaje.rotation.y = xr.yaw + xr.giro; } }
+function girar(g) {
+  if (!xr || !xr.anclaje || xr.fijo) return;
+  xr.giro += T.MathUtils.degToRad(g);
+  xr.anclaje.rotation.y = xr.yaw + xr.giro;
+}
+// Mueve el modelo en el plano del piso: izquierda/derecha y acercar/alejar según la vista.
+function moverFino(dir) {
+  if (!xr || !xr.anclaje || !xr.colocado || xr.fijo) return;
+  const d = Number($("paso-pos").value);
+  const adelante = new T.Vector3();
+  xr.renderer.xr.getCamera().getWorldDirection(adelante);
+  adelante.y = 0;
+  if (adelante.lengthSq() < 1e-6) adelante.set(0, 0, -1);
+  adelante.normalize();
+  const derecha = new T.Vector3(-adelante.z, 0, adelante.x);
+  const v = { izq: derecha.clone().multiplyScalar(-d), der: derecha.clone().multiplyScalar(d),
+              atras: adelante.clone().multiplyScalar(d), adelante: adelante.clone().multiplyScalar(-d) }[dir];
+  xr.anclaje.position.add(v);
+}
+function transparencia(t) {
+  if (!xr || !xr.modelo) return;
+  xr.modelo.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (m.userData.opacidad0 === undefined) m.userData.opacidad0 = { o: m.opacity, t: m.transparent, d: m.depthWrite };
+      const b = m.userData.opacidad0;
+      m.opacity = b.o * (1 - t);
+      m.transparent = t > 0 || b.t;
+      m.depthWrite = t > 0 ? false : b.d;
+      m.needsUpdate = true;
+    }
+  });
+}
+// Fijar: el modelo deja de moverse con gestos y, si el teléfono lo permite, queda amarrado a un ancla
+// espacial de ARCore para que no se deslice mientras caminas por la obra.
+function fijar(si, silencioso) {
+  if (!xr) return;
+  if (si && !xr.colocado) { aviso("Primero coloca el modelo.", true); return; }
+  xr.fijo = si;
+  xr.arrastre = null;
+  if (!si && xr.ancla) { try { xr.ancla.delete(); } catch (e) {} xr.ancla = null; }
+  if (si) xr.pedirAncla = true;
+  $("ra-fijar").classList.toggle("fijo", si);
+  $("ra-candado").setAttribute("d", si ? "M8 11V8a4 4 0 0 1 8 0v3" : "M8 11V8a4 4 0 0 1 8 0");
+  for (const b of document.querySelectorAll("#grupo-xr button, #grupo-xr select")) b.disabled = si;
+  $("recolocar").disabled = false;
+  if (!silencioso) aviso(si ? "Modelo fijo. Toca el candado para volver a moverlo." : "Modelo libre: arrástralo con un dedo, gíralo con dos.", true);
+}
 function aplicarXR() {
   if (!xr || !xr.escalado) return;
   const s = 1 / ajuste.k;
@@ -386,7 +454,7 @@ async function iniciarXR() {
   try {
     sesion = await navigator.xr.requestSession("immersive-ar", {
       requiredFeatures: ["hit-test"],
-      optionalFeatures: ["dom-overlay"],
+      optionalFeatures: ["dom-overlay", "anchors"],
       domOverlay: { root: $("ra-ui") }
     });
   } catch (e) {
@@ -397,6 +465,7 @@ async function iniciarXR() {
   xr = xr || {};
   xr.sesion = sesion;
   $("ra-ui").hidden = false;
+  $("ra-ui").style.pointerEvents = "auto"; // para el giro con dos dedos
   $("ra-panel").hidden = true;
   $("ra-ajustes").classList.remove("activo");
   aviso(xr.modelo ? "Apunta al piso y mueve el teléfono despacio…" : "Cargando el modelo…");
@@ -431,14 +500,23 @@ async function iniciarXR() {
   anclaje.add(sombra, luz, luz.target);
   anclaje.visible = false;
   escena.add(anclaje);
-  Object.assign(xr, { renderer, escena, anclaje, escalado, sombra, luz, reticula, colocado: false, yaw: 0, giro: 0 });
+  Object.assign(xr, { renderer, escena, anclaje, escalado, sombra, luz, reticula, colocado: false, yaw: 0, giro: 0,
+    fijo: false, ancla: null, pedirAncla: false, arrastre: null });
+  fijar(false, true);
   const espacio = renderer.xr.getReferenceSpace();
   const espacioVista = await sesion.requestReferenceSpace("viewer");
   const fuente = await sesion.requestHitTestSource({ space: espacioVista });
+  // Arrastrar con un dedo: punto del piso bajo el dedo.
+  let fuenteToque = null;
+  try { fuenteToque = await sesion.requestHitTestSourceForTransientInput({ profile: "generic-touchscreen" }); } catch (e) {}
   const conModelo = () => {
     if (xr.modelo && !xr.modelo.parent) { escalado.add(xr.modelo); aplicarXR(); pintarAjustes(); aviso("Apunta al piso y toca la pantalla para colocar el modelo."); }
   };
   const pos = new T.Vector3(), q = new T.Quaternion(), e = new T.Vector3();
+  sesion.addEventListener("selectstart", () => {
+    if (xr.colocado && !xr.fijo) xr.arrastre = { inicio: true };
+  });
+  sesion.addEventListener("selectend", () => { xr.arrastre = null; });
   sesion.addEventListener("select", () => {
     if (!xr.modelo || !reticula.visible || xr.colocado) return;
     xr.colocado = true;
@@ -448,6 +526,8 @@ async function iniciarXR() {
   sesion.addEventListener("end", () => {
     renderer.setAnimationLoop(null);
     if (fuente.cancel) fuente.cancel();
+    if (fuenteToque && fuenteToque.cancel) fuenteToque.cancel();
+    if (xr.ancla) { try { xr.ancla.delete(); } catch (e) {} xr.ancla = null; }
     if (xr.modelo) xr.modelo.removeFromParent();
     renderer.dispose();
     $("ra-ui").hidden = true;
@@ -475,6 +555,34 @@ async function iniciarXR() {
         anclaje.visible = false;
       }
     } else reticula.visible = false;
+    // Arrastre con un dedo: el modelo sigue al dedo sobre el piso, conservando la distancia al punto tocado.
+    if (frame && xr.colocado && !xr.fijo && xr.arrastre && fuenteToque) {
+      const toques = frame.getHitTestResultsForTransientInput(fuenteToque);
+      const r = toques.length && toques[0].results.length ? toques[0].results[0].getPose(espacio) : null;
+      if (r) {
+        const p = r.transform.position;
+        if (xr.arrastre.inicio) xr.arrastre = { dx: anclaje.position.x - p.x, dz: anclaje.position.z - p.z };
+        else { anclaje.position.x = p.x + xr.arrastre.dx; anclaje.position.z = p.z + xr.arrastre.dz; anclaje.position.y = p.y; }
+      }
+    }
+    // Fijar: crear el ancla espacial y, después, seguirla.
+    if (frame && xr.pedirAncla) {
+      xr.pedirAncla = false;
+      if (frame.createAnchor) {
+        anclaje.updateMatrixWorld();
+        const qa = anclaje.quaternion;
+        const tr = new XRRigidTransform({ x: anclaje.position.x, y: anclaje.position.y, z: anclaje.position.z }, { x: qa.x, y: qa.y, z: qa.z, w: qa.w });
+        frame.createAnchor(tr, espacio).then((a) => { if (xr.fijo) xr.ancla = a; else a.delete(); }).catch(() => {});
+      }
+    }
+    if (frame && xr.ancla && frame.trackedAnchors && frame.trackedAnchors.has(xr.ancla)) {
+      const pa = frame.getPose(xr.ancla.anchorSpace, espacio);
+      if (pa) {
+        const t = pa.transform;
+        anclaje.position.set(t.position.x, t.position.y, t.position.z);
+        anclaje.quaternion.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
+      }
+    }
     corte.constant = -(anclaje.position.y - 0.001);
     renderer.render(escena, camara);
   });

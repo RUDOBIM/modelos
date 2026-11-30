@@ -88,6 +88,9 @@
               border-radius: 999px; background: rgba(40,40,40,.6); color: #fff; font-size: 12.5px; text-align: center; white-space: nowrap;
               overflow: hidden; text-overflow: ellipsis; transition: opacity .4s; }
   #ra-aviso.oculto { opacity: 0; }
+  #transparencia { flex: 1; accent-color: #0a84ff; }
+  .nota-pos { margin: 2px 0 0; font-size: 12px; color: var(--tenue); }
+  #ra-fijar.fijo { background: #0a84ff; color: #fff; }
   #ra-panel { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); width: min(calc(100vw - 20px), 420px); padding: 12px; }
 
   /* iPhone: el mismo menú en la página, para volver a la vista de RA de Apple ya ajustado. */
@@ -166,11 +169,34 @@
     </div>
     <div class="fila">
       <button type="button" class="ctl peq" id="elev-cero">Nivel 0 en el piso</button>
-      <span id="grupo-xr" class="fila" style="gap:6px">
-        <button type="button" class="ctl peq" id="girar-izq" aria-label="Girar a la izquierda">⟲ 15°</button>
-        <button type="button" class="ctl peq" id="girar-der" aria-label="Girar a la derecha">⟳ 15°</button>
-        <button type="button" class="ctl peq" id="recolocar">Recolocar</button>
-      </span>
+      <button type="button" class="ctl peq" id="recolocar">Recolocar</button>
+    </div>
+    <div id="grupo-xr">
+      <div class="fila">
+        <span class="etq">Posición</span>
+        <button type="button" class="ctl" data-mover="izq" aria-label="Mover a la izquierda">←</button>
+        <button type="button" class="ctl" data-mover="atras" aria-label="Alejar">↑</button>
+        <button type="button" class="ctl" data-mover="adelante" aria-label="Acercar">↓</button>
+        <button type="button" class="ctl" data-mover="der" aria-label="Mover a la derecha">→</button>
+        <select id="paso-pos" aria-label="Paso de posición">
+          <option value="0.01">1 cm</option>
+          <option value="0.05">5 cm</option>
+          <option value="0.10" selected>10 cm</option>
+          <option value="0.50">50 cm</option>
+        </select>
+      </div>
+      <div class="fila">
+        <span class="etq">Giro</span>
+        <button type="button" class="ctl peq" id="girar-izq15">⟲ 15°</button>
+        <button type="button" class="ctl peq" id="girar-izq">⟲ 1°</button>
+        <button type="button" class="ctl peq" id="girar-der">⟳ 1°</button>
+        <button type="button" class="ctl peq" id="girar-der15">⟳ 15°</button>
+      </div>
+      <div class="fila">
+        <span class="etq">Transparencia</span>
+        <input type="range" id="transparencia" min="0" max="80" value="0" aria-label="Transparencia del modelo">
+      </div>
+      <p class="nota-pos">Con un dedo arrastra el modelo sobre el piso; con dos dedos lo giras. El candado de arriba lo fija en su lugar para usarlo como referencia en obra.</p>
     </div>
     <p id="medida"></p>
   </div>
@@ -182,6 +208,7 @@
   <div class="segm" role="group" aria-label="Modo">
     <button type="button" class="activo" id="ra-modo-ar" aria-label="Realidad aumentada" title="Realidad aumentada"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M12 7.5l4 2.2v4.6l-4 2.2-4-2.2V9.7z"/></svg></button>
     <button type="button" id="ra-modo-obj" aria-label="Objeto" title="Objeto (vista 3D)"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>
+    <button type="button" id="ra-fijar" aria-label="Fijar el modelo en su lugar" title="Fijar / soltar el modelo"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="ra-candado" d="M8 11V8a4 4 0 0 1 8 0"/></svg></button>
     <button type="button" id="ra-ajustes" aria-label="Ajustes: escala y elevación" title="Ajustes: escala y elevación"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
   <div id="ra-aviso">Apunta al piso y mueve el teléfono despacio…</div>
