@@ -36,9 +36,48 @@ const hayRa = existe(rutaRa);
 const hayXR = !esApple && navigator.xr && navigator.xr.isSessionSupported
   ? navigator.xr.isSessionSupported("immersive-ar").catch(() => false) : Promise.resolve(false);
 
-Promise.all([customElements.whenDefined("model-viewer"), hayRa]).then(([, ra]) => {
-  mv.src = new URL(ra ? rutaRa : modelo, location.href).href;
-}).catch(() => estado("No se pudo cargar el visor. Revisa tu conexión.", true));
+if (esApple) {
+  // iPhone / iPad: AR Quick Look usa solo el USDZ. No se descarga el GLB para la vista previa (eran ~30 MB
+  // extra): se muestra la miniatura y las medidas se leen de los primeros bytes del USDZ.
+  mv.setAttribute("poster", new URL(modelo.replace(/\.glb$/i, ".jpg"), location.href).href);
+  customElements.whenDefined("model-viewer").then(iniciarIphone)
+    .catch(() => estado("No se pudo cargar el visor. Revisa tu conexión.", true));
+} else {
+  Promise.all([customElements.whenDefined("model-viewer"), hayRa]).then(([, ra]) => {
+    mv.src = new URL(ra ? rutaRa : modelo, location.href).href;
+  }).catch(() => estado("No se pudo cargar el visor. Revisa tu conexión.", true));
+}
+// Medidas del modelo guardadas en la 2.ª línea del USDZ ("# BIM_DIM {...}"); se piden solo los primeros bytes.
+async function medidasUsdz() {
+  try {
+    const r = await fetch(rutaUsdz, { headers: { Range: "bytes=0-4095" }, cache: "no-store" });
+    const b = new Uint8Array(await r.arrayBuffer()).slice(0, 4096);
+    const t = new TextDecoder().decode(b);
+    const m = t.match(/# BIM_DIM (\{[^}\n]*\})/);
+    return m ? JSON.parse(m[1]) : null;
+  } catch (e) { return null; }
+}
+async function iniciarIphone() {
+  $("carga").hidden = true;
+  if (!(await hayUsdz)) {
+    estado("Este modelo aún no tiene versión para iPhone. Vuelve a publicarlo desde el Hub de modelos y recarga esta página.", true);
+    return;
+  }
+  const d = await medidasUsdz();
+  if (d) {
+    dims = { x: d.x, y: d.y, z: d.z };
+    // Modelos grandes: se propone una escala de maqueta (≤ 1.5 m) para poder tomarlo, moverlo y girarlo
+    // con los dedos. La escala real (1:1) se elige en Escala.
+    const mayor = Math.max(d.x, d.z);
+    if (mayor > 15) {
+      const k = [10, 20, 25, 50, 75, 100, 200, 500].find((x) => mayor / x <= 1.5) || 500;
+      ajuste.k = k;
+    }
+  }
+  pintarAjustes();
+  modo = "ios";
+  prepararIOS();
+}
 
 // ---------------------------------------------------------------- Ajustes (escala y elevación)
 const m2 = (v) => v.toFixed(2) + " m";
@@ -108,7 +147,8 @@ let usdzBase = null, blobActual = null, preparando = null;
 function prepararIOS() {
   $("grupo-xr").hidden = true;
   $("ios-lugar").appendChild($("ajustes"));
-  mv.setAttribute("ar-scale", "fixed");
+  // Escala libre: con dos dedos se agranda o se achica (Apple marca el % y regresa al 100 % con doble toque).
+  mv.setAttribute("ar-scale", "auto");
   mv.addEventListener("quick-look-button-tapped", () => { $("ios-ajustes").hidden = false; });
   $("ios-cerrar").addEventListener("click", () => { $("ios-ajustes").hidden = true; });
   $("ios-volver").addEventListener("click", () => { $("ios-ajustes").hidden = true; abrirQuickLook(); });
@@ -277,8 +317,8 @@ async function rehacerIOS() {
   try {
     const blob = await tarea;
     if (tarea !== preparando) return;
-    if (blobActual) { URL.revokeObjectURL(blobActual); blobActual = null; }
-    if (blob) blobActual = URL.createObjectURL(blob);
+    // El archivo anterior no se libera aquí: AR Quick Look puede seguir leyéndolo (si se libera, abre "0 KB").
+    blobActual = blob ? URL.createObjectURL(blob) : null;
     ponerIosSrc(blobActual || new URL(rutaUsdz, location.href).href);
     estado("");
   } catch (e) {
